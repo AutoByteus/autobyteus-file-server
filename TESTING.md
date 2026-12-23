@@ -18,8 +18,11 @@ found with a real file client gets a test here that fails without the fix.
 
 The tests' client is not the system's. A change to `nfs`, `share` or `door` is
 also tried with the macOS and Linux file clients, **only in disposable virtual
-machines, never by mounting on a computer someone works on**. Mount with the
-options the extension uses, then check:
+machines, never by mounting on a computer someone works on**. Copies bigger than
+a tenth of the machine's memory need the storage program and the mount on two
+virtual machines: in one Linux kernel the client's unsent data holds up the
+program's own disk writes, and the copy stands still for up to a minute or
+fails. Mount with the options the extension uses, then check:
 
 - ordinary work: many small files, `git`, a large file, rename, links, read-only
   files; the bytes on the storage side are the same;
