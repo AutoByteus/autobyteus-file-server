@@ -239,6 +239,27 @@ func TestACreateThatNamesASizeSetsItAndNothingElse(t *testing.T) {
 	}
 }
 
+// A current Linux client leaves the permission of such a save to the create.
+func TestACreateThatNamesASizeIsRefusedForAReadOnlyFile(t *testing.T) {
+	f := newFixture(t, "apfs")
+	f.write("protected", "the text its owner protected\n")
+	if err := os.Chmod(f.path("protected"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	c, root := f.mounted()
+
+	empty := uint64(0)
+	status, _, err := c.CreateAsking(root, "protected", 0o644, &empty)
+	f.want(13, status, err)
+	info, err := os.Stat(f.path("protected"))
+	if err != nil || info.Mode().Perm() != 0o444 || f.content("protected") != "the text its owner protected\n" {
+		t.Fatalf("mode %v content %q %v", info.Mode(), f.content("protected"), err)
+	}
+	// Without a size it may be an opening to read, so the file is answered as it is.
+	status, _, err = c.CreateAsking(root, "protected", 0o644, nil)
+	f.ok(status, err)
+}
+
 func TestAnExclusiveCreateIsReallyExclusive(t *testing.T) {
 	f := newFixture(t, "apfs")
 	c, root := f.mounted()

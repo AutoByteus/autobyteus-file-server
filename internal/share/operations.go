@@ -180,6 +180,11 @@ func (s *Share) Create(folder Node, name string, how int, changes Changes, verif
 			if changes.Size == nil {
 				return node, nil
 			}
+			// That client leaves the permission to this call. `SetAttributes` would lift a read-only mode, which is
+			// only for a file a program still has open, so a file its owner made read-only is refused here.
+			if node.Info.Mode().Perm()&0o200 == 0 {
+				return Node{}, syscall.EACCES
+			}
 			if err := s.SetAttributes(node, Changes{Size: changes.Size}); err != nil {
 				return Node{}, err
 			}

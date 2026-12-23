@@ -28,7 +28,8 @@ fails. Mount with the options the extension uses, then check:
   files; the bytes on the storage side are the same;
 - files the client has not looked at, and names it looked up and did not find,
   made meanwhile on the storage side: save over with a shorter text, append, open
-  without truncating. Kernels send different calls for these, so try an old and a
+  without truncating; and save over a file made read-only there, which must fail
+  and leave it. Kernels send different calls for these, so try an old and a
   current Linux kernel and macOS;
 - what `git` writes during a commit is flushed by the storage program (trace its
   `fsync` calls);
