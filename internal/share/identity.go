@@ -56,11 +56,12 @@ type identities struct {
 	root    uint64
 	moved   map[spot]kept
 	spots   map[uint64]spot
+	other   map[uint64]spot // where a number was seen before the latest look: a file with several names has another
 	gone    map[uint64]bool // our numbers whose file was removed or written over
 }
 
 func newIdentities() *identities {
-	return &identities{moved: map[spot]kept{}, spots: map[uint64]spot{}, gone: map[uint64]bool{}}
+	return &identities{moved: map[spot]kept{}, spots: map[uint64]spot{}, other: map[uint64]spot{}, gone: map[uint64]bool{}}
 }
 
 // use prepares for the folder that was opened. What is remembered stays good when the same disk comes back.
@@ -121,7 +122,11 @@ func (s *identities) removed(id uint64) bool {
 func (s *identities) learn(id, parent uint64, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.spots[id] = spot{parent, name}
+	at := spot{parent, name}
+	if was, ok := s.spots[id]; ok && was != at {
+		s.other[id] = was
+	}
+	s.spots[id] = at
 }
 
 // adopt gives the file found at a spot the number an earlier handle carries for it, from before this program started.
@@ -134,14 +139,24 @@ func (s *identities) adopt(id uint64, birth uint32, parent uint64, name string) 
 	s.spots[id] = spot{parent, name}
 }
 
-// forget drops what is known about a file that was removed or written over.
-func (s *identities) forget(id, parent uint64, name string) {
+// forget drops what is known about a name that was removed or written over. A file that lives on under another name is
+// found there again.
+func (s *identities) forget(id, parent uint64, name string, livesOn bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	at := spot{parent, name}
 	delete(s.moved, at)
+	other, known := s.other[id]
+	if known && other == at {
+		delete(s.other, id)
+		known = false
+	}
 	if s.spots[id] == at {
 		delete(s.spots, id)
+		if livesOn && known {
+			s.spots[id] = other
+		}
+		delete(s.other, id)
 	}
 	if id&(1<<63) != 0 { // the disk's own numbers are the disk's to give again
 		s.gone[id] = true

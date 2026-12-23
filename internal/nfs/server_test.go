@@ -191,13 +191,13 @@ func TestOnlyTheOpeningsAccountAndRootMayCall(t *testing.T) {
 	f.ok(status, err)
 }
 
-func TestACreateNeverEmptiesAFile(t *testing.T) {
+func TestACreateWithoutASizeKeepsWhatIsInTheFile(t *testing.T) {
 	f := newFixture(t, "apfs")
 	f.write("log", "first computer\n")
 	c, root := f.mounted()
 
-	// The second computer still thinks there is no file and creates it, asking for an empty one.
-	status, file, err := c.Create(root, "log", nfstest.Unchecked, 0o644, 0)
+	// The second computer still thinks there is no file and creates it to add to it: it names no size.
+	status, file, err := c.CreateAsking(root, "log", 0o644, nil)
 	f.ok(status, err)
 	if f.content("log") != "first computer\n" {
 		t.Fatalf("emptied: %q", f.content("log"))
@@ -211,6 +211,32 @@ func TestACreateNeverEmptiesAFile(t *testing.T) {
 	f.want(17, status, err)
 	status, _, err = c.Create(root, "log", nfstest.Exclusive, 0o644, 7)
 	f.want(17, status, err)
+}
+
+// A current Linux client saves over a file it has not looked at with one CREATE of size 0 and nothing after it.
+func TestACreateThatNamesASizeSetsItAndNothingElse(t *testing.T) {
+	f := newFixture(t, "apfs")
+	f.write("saved", "a long first text\n")
+	if err := os.Chmod(filepath.Join(f.folder, "saved"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, root := f.mounted()
+
+	empty := uint64(0)
+	status, file, err := c.CreateAsking(root, "saved", 0o755, &empty)
+	f.ok(status, err)
+	if f.content("saved") != "" {
+		t.Fatalf("not emptied: %q", f.content("saved"))
+	}
+	status, err = c.Write(file, 0, []byte("short\n"), 0)
+	f.ok(status, err)
+	if f.content("saved") != "short\n" {
+		t.Fatalf("after the write: %q", f.content("saved"))
+	}
+	info, err := os.Stat(filepath.Join(f.folder, "saved"))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the mode is not the create's to change: %v %v", info.Mode(), err)
+	}
 }
 
 func TestAnExclusiveCreateIsReallyExclusive(t *testing.T) {

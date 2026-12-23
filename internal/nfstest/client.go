@@ -203,6 +203,14 @@ func (c *Client) Create(folder Handle, name string, how uint32, mode uint32, ver
 	return made(c.NFS(8, c.CreateArgs(folder, name, how, mode, verifier)))
 }
 
+// CreateAsking is an unchecked create with the size the client names; nil is what an append sends.
+func (c *Client) CreateAsking(folder Handle, name string, mode uint32, size *uint64) (uint32, Handle, error) {
+	return made(c.NFS(8, func(w *xdr.Writer) {
+		w.Opaque(folder).String(name).Uint32(Unchecked)
+		Changes(&mode, size)(w)
+	}))
+}
+
 // CreateArgs are the arguments of CREATE; an unchecked or guarded create asks for an empty file, as clients do.
 func (c *Client) CreateArgs(folder Handle, name string, how uint32, mode uint32, verifier uint64) func(*xdr.Writer) {
 	return func(w *xdr.Writer) {

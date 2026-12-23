@@ -180,6 +180,12 @@ func (d *dirtyFiles) add(id uint64) {
 	d.ids[id] = true
 }
 
+func (d *dirtyFiles) has(id uint64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ids[id]
+}
+
 func (d *dirtyFiles) remove(id uint64) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -48,6 +48,11 @@ on the storage computer. A link is followed by the computer that reads it.
   locks. Creating a file exclusively (as `git` does for its lock files) is
   exclusive for all.
 - A computer may see another's change to a file after up to 3 seconds.
+- Saving over a file with a shorter text can leave the end of the old text when
+  this computer had looked the name up, found nothing, and another computer then
+  made the file: on Linux with an older kernel (seen on 6.8, not on 7.0) until the
+  name is looked up again, on macOS for a few seconds. These clients ask for no
+  truncation then; Linux's own NFS server gives the same result.
 - Disks without modes or links (exFAT, FAT) have none here either. Their files
   have no lasting numbers: after the program restarts, an open file that was
   renamed before and not looked up since gives a "stale file handle" error.

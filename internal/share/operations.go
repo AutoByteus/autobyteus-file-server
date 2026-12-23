@@ -133,7 +133,8 @@ const (
 	Exclusive        // refuse when it is there, unless this call made it
 )
 
-// Create makes a file, or takes the one that is there; what is in it stays. An exclusive create that made the file is
+// Create makes a file, or takes the one that is there. An unchecked create of a file that is there sets its size when
+// it names one, and changes nothing else; without a size the content stays. An exclusive create that made the file is
 // recognised again by its verifier.
 func (s *Share) Create(folder Node, name string, how int, changes Changes, verifier [8]byte) (Node, error) {
 	root, err := s.current()
@@ -175,7 +176,14 @@ func (s *Share) Create(folder Node, name string, how int, changes Changes, verif
 		}
 		switch {
 		case how == Unchecked && node.Info.Mode().IsRegular():
-			return node, nil // never emptied: the client asks for that with its own call
+			// A current Linux client saves over a file it has not looked at with this one call: size 0, no other.
+			if changes.Size == nil {
+				return node, nil
+			}
+			if err := s.SetAttributes(node, Changes{Size: changes.Size}); err != nil {
+				return Node{}, err
+			}
+			return s.child(root, folder, name)
 		case how == Exclusive && s.verifiers.made(node.ID, verifier):
 			return node, nil
 		}
@@ -202,8 +210,15 @@ func (s *Share) MakeLink(folder Node, name, target string) (Node, error) {
 
 // MakeHardLink gives a file a second name.
 func (s *Share) MakeHardLink(node, folder Node, name string) (Node, error) {
-	return s.make(folder, name, func(root *os.Root, at string) error { return root.Link(node.Path, at) })
+	made, err := s.make(folder, name, func(root *os.Root, at string) error { return root.Link(node.Path, at) })
+	if err == nil && s.dirty.has(node.ID) {
+		s.dirty.add(made.ID) // where numbers follow names, the file waits under its new name too
+	}
+	return made, err
 }
+
+// livesOn says whether a file has another name than the one about to go.
+func livesOn(node Node) bool { return !node.Info.IsDir() && Links(node.Info) > 1 }
 
 func (s *Share) make(folder Node, name string, create func(root *os.Root, at string) error) (Node, error) {
 	root, err := s.current()
@@ -239,13 +254,19 @@ func (s *Share) Remove(folder Node, name string, isFolder bool) error {
 	case !isFolder && node.Info.IsDir():
 		return syscall.EISDIR
 	}
-	// Closed first, so that its space is free and nothing is written to a file without a name.
-	s.files.drop(node.ID)
+	// A file without a name is closed first, so that its space is free and nothing more is written to it. One with another
+	// name stays open and still waits to reach the disk: git names every object this way.
+	linked := livesOn(node)
+	if !linked {
+		s.files.drop(node.ID)
+	}
 	if err := root.Remove(node.Path); err != nil {
 		return err
 	}
-	s.dirty.remove(node.ID)
-	s.ids.forget(node.ID, folder.ID, name)
+	if !linked {
+		s.dirty.remove(node.ID)
+	}
+	s.ids.forget(node.ID, folder.ID, name, linked)
 	s.lists.forget(folder.Path)
 	s.lists.forget(node.Path)
 	return nil
@@ -269,9 +290,12 @@ func (s *Share) Rename(from Node, fromName string, to Node, toName string) error
 		return err
 	}
 	if overErr == nil && over.ID != node.ID {
-		s.files.drop(over.ID)
-		s.dirty.remove(over.ID)
-		s.ids.forget(over.ID, to.ID, toName)
+		linked := livesOn(over)
+		if !linked {
+			s.files.drop(over.ID)
+			s.dirty.remove(over.ID)
+		}
+		s.ids.forget(over.ID, to.ID, toName, linked)
 	}
 	s.ids.move(node.ID, node.birth, from.ID, fromName, to.ID, toName)
 	s.lists.forget(from.Path)

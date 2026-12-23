@@ -26,6 +26,12 @@ fails. Mount with the options the extension uses, then check:
 
 - ordinary work: many small files, `git`, a large file, rename, links, read-only
   files; the bytes on the storage side are the same;
+- files the client has not looked at, and names it looked up and did not find,
+  made meanwhile on the storage side: save over with a shorter text, append, open
+  without truncating. Kernels send different calls for these, so try an old and a
+  current Linux kernel and macOS;
+- what `git` writes during a commit is flushed by the storage program (trace its
+  `fsync` calls);
 - a second mount with the used or a wrong token is refused;
 - two connected computers on the same files, exclusive creates included;
 - the stream lost for 3 s, lost for longer, and silent: calls end, and no write
