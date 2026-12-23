@@ -1,4 +1,4 @@
-# Contributing to AutoByteus NFS
+# Contributing to AutoByteus File Server
 
 Thank you for your interest in AutoByteus. Contributions are welcome.
 

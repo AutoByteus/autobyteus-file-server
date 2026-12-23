@@ -1,35 +1,37 @@
-# AutoByteus NFS design principles
+# Design principles
 
-Implement supported behavior through existing owners; keep the smallest coherent
-change and explicit trust/ownership boundaries. `cmd` dispatches to `internal/cli`; terminal, helper and installed supervision
-share the root `internal/admin` operation owner; config owns bounded persisted data; platform/backend/docker own their
-existing system integrations. Do not add frameworks or fallback paths for
-speculative scenarios. Preserve refusal/security guarantees, not accidental
-repository coupling. Remove obsolete paths and dependencies when replacing them.
+- **One small program, standard library only.** It is downloaded onto users'
+  computers and given their files; every dependency would be part of that trust.
+- **The nodes carry, the program serves.** No network port another computer can
+  reach, no TLS, no accounts, no discovery, no daemon and no stored settings.
+  Settings arrive on the input; the program ends when the input closes.
+- **One owner per package.**
 
-Repository location and Go import names are not installed-state addresses.
-Preserve host source/mount identity, permissions, admin/drain consent, private
-state and safe detach/pending recovery. The current product is host-only: no
-application node/descriptor/HTTP/installed-module protocol or launcher coupling.
-Consumers use ordinary filesystem paths, not service metadata.
+  | Package | Owns |
+  | --- | --- |
+  | `cmd/autobyteus-file-server` | the commands, their input and output |
+  | `internal/folder` | which folders may be shared, disks and their identity |
+  | `internal/share` | the files of one shared folder: handles, numbers, open files, flushing, its state |
+  | `internal/nfs` | the NFS and MOUNT protocol on the storage side |
+  | `internal/door` | the connected side: the local port, held and resent calls |
+  | `internal/xdr` | the wire format |
 
-Persisted state: current writers emit exact host records and readers tolerate
-irrelevant additive fields. Active/pending predecessor node obligations are not
-irrelevant: a bounded read-only config admission refuses nonempty/malformed lists
-under the administrative lock before binary replacement or resource effects.
-No history scan, migration, deletion or legacy execution path. Absent/node-free
-state remains usable; operators recover incompatible state with its matching tool.
-Service source/build/tests need no AutoByteus checkout or paired fixture. Keep
-engine recipe/pin/provenance and publication readiness separate from field qualification.
-
-Validate at the affected boundary with owned scratch and truthful limitations.
-Cross-compilation, synthetic fixtures and historical results do not qualify
-runtime platforms. Follow TESTING/RELEASE; no silent expansion of approved scope.
-
-The embedded dashboard is private local **NFS management**, not an application
-readiness API. Its HTTP listener, directory chooser and opener are ordinary-user
-operations; only the same-binary private-pipe helper administers storage after
-terminal sudo approval. Keep the exact root plan and global lock together through
-review/commit/cancel. `admin.Session` owns complete serial service reconciliation
-and completion-relative retry as well as explicit operations; do not restore a
-callback driver or acquire a second lock around the shared setup reconnect.
+  `nfs` uses `share`; `share` uses `folder`; neither `share` nor `door` knows
+  `nfs`. System differences are behind `folder.System`, so tests can stand in
+  for a disk.
+- **The user's files come first.**
+  - Every path is resolved inside the folder (`os.Root`).
+  - A create never empties a file that is there; an exclusive create is truly
+    exclusive; a name-changing call that comes twice gets its first answer.
+  - A file number is never given to two files.
+  - Another disk never takes the place of the shared one, and nothing is made
+    where a disk is missing.
+  - A call is answered when the system has the data; it is flushed to the disk
+    within a second.
+  - No lock is held during a disk operation of another file.
+- **Fail, never hang.** A call that cannot be answered gets an I/O error after a
+  bounded wait; the computer's other work goes on.
+- **Say nothing private.** No file names, paths of the user's files, tokens or
+  secrets in output or errors, apart from the answers the commands promise.
+- **The extension pins a version.** A change of a command, its input or output is
+  a change for the extension too.
