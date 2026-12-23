@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"io/fs"
 	"os"
@@ -23,6 +24,10 @@ type Node struct {
 	Info  fs.FileInfo
 	birth uint32
 }
+
+// Key tells this file at this name from every other, also from one made again under the name, to which a disk may
+// give the same number.
+func (n Node) Key() string { return fmt.Sprintf("%d %d %s", n.ID, n.birth, n.Path) }
 
 // birthTime reads when a file was made. A test stands in for a disk that records it coarsely.
 var birthTime = birthOf

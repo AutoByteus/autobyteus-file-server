@@ -133,9 +133,13 @@ const (
 	Exclusive        // refuse when it is there, unless this call made it
 )
 
+// ErrHasContent says that an unchecked create that names no size found a file with content. The node is that file,
+// taken as it is.
+var ErrHasContent = errors.New("a create without a size found a file with content")
+
 // Create makes a file, or takes the one that is there. An unchecked create of a file that is there sets its size when
-// it names one, and changes nothing else; without a size the content stays. An exclusive create that made the file is
-// recognised again by its verifier.
+// it names one, and changes nothing else; without a size the content stays, and ErrHasContent says that there is some.
+// An exclusive create that made the file is recognised again by its verifier.
 func (s *Share) Create(folder Node, name string, how int, changes Changes, verifier [8]byte) (Node, error) {
 	root, err := s.current()
 	if err != nil {
@@ -178,6 +182,9 @@ func (s *Share) Create(folder Node, name string, how int, changes Changes, verif
 		case how == Unchecked && node.Info.Mode().IsRegular():
 			// A current Linux client saves over a file it has not looked at with this one call: size 0, no other.
 			if changes.Size == nil {
+				if node.Info.Size() > 0 {
+					return node, ErrHasContent
+				}
 				return node, nil
 			}
 			// That client leaves the permission to this call. `SetAttributes` would lift a read-only mode, which is

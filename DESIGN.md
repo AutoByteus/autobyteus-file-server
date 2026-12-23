@@ -21,8 +21,14 @@
   for a disk.
 - **The user's files come first.**
   - Every path is resolved inside the folder (`os.Root`).
-  - A create never empties a file that is there; an exclusive create is truly
-    exclusive; a name-changing call that comes twice gets its first answer.
+  - A create that names no size never empties a file that is there. One that
+    names a size sets it, unless the file is read-only: then it is refused.
+  - A create that names no size, for a file that is there and not empty, comes
+    from a client that did not know the file. It is told once to look again, in
+    the way its system understands; otherwise a shorter save would keep the end
+    of another computer's text.
+  - An exclusive create is truly exclusive; a name-changing call that comes
+    twice gets its first answer.
   - A file number is never given to two files.
   - Another disk never takes the place of the shared one, and nothing is made
     where a disk is missing.

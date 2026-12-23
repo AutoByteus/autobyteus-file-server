@@ -1,5 +1,6 @@
 // Package nfs speaks NFS version 3 and its MOUNT protocol for one share (RFC 1813). Each connection is one computer's
-// stream: it starts with the account that may call and the token of its mount, then carries RPC records.
+// stream: it starts with the account that may call, the token of its mount and the system of its file client, then
+// carries RPC records.
 package nfs
 
 import (
@@ -17,10 +18,17 @@ import (
 
 // Opening is the first line of a connection.
 type Opening struct {
-	UID   uint32 `json:"uid"` // the account that uses the folder on the connected computer
-	GID   uint32 `json:"gid"`
-	Token string `json:"token"`
+	UID    uint32 `json:"uid"` // the account that uses the folder on the connected computer
+	GID    uint32 `json:"gid"`
+	Token  string `json:"token"`
+	System string `json:"system"` // whose file client calls: "darwin" or "linux"
 }
+
+// The systems whose file clients may call.
+const (
+	darwin = "darwin"
+	linux  = "linux"
+)
 
 // Server answers the calls for one share. It is shared by all connections, so that a call sent again over a new
 // connection gets the answer it got before.
@@ -28,10 +36,11 @@ type Server struct {
 	share    *share.Share
 	verifier [8]byte // tells a client that this program started again, so that it sends unwritten data again
 	replies  *replies
+	marks    *marks
 }
 
 func NewServer(s *share.Share) *Server {
-	server := &Server{share: s, replies: newReplies(4096)}
+	server := &Server{share: s, replies: newReplies(4096), marks: newMarks()}
 	rand.Read(server.verifier[:])
 	return server
 }
@@ -91,6 +100,9 @@ func readOpening(in *bufio.Reader) (Opening, error) {
 	}
 	if len(opening.Token) < 16 {
 		return opening, errors.New("opening without a token")
+	}
+	if opening.System != darwin && opening.System != linux {
+		return opening, errors.New("opening without its system")
 	}
 	return opening, nil
 }

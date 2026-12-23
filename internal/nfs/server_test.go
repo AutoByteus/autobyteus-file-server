@@ -52,12 +52,19 @@ func (f *fixture) start(mayMake bool) share.Status {
 	return served.Look()
 }
 
-// connect opens a stream to the program, as the node's carrier does.
+// connect opens a stream to the program, as the node's carrier does for a Linux computer.
 func (f *fixture) connect(uid uint32) *nfstest.Client {
+	f.t.Helper()
+	return f.open("linux", token, uid)
+}
+
+// open starts a stream for a computer of this system, whose mount has this token.
+func (f *fixture) open(system, token string, uid uint32) *nfstest.Client {
 	f.t.Helper()
 	near, far := net.Pipe()
 	go f.server.Serve(far)
-	if _, err := near.Write([]byte(`{"uid":` + strconv.Itoa(account) + `,"gid":20,"token":"` + token + `"}` + "\n")); err != nil {
+	opening := `{"uid":` + strconv.Itoa(account) + `,"gid":20,"token":"` + token + `","system":"` + system + `"}`
+	if _, err := near.Write([]byte(opening + "\n")); err != nil {
 		f.t.Fatal(err)
 	}
 	f.t.Cleanup(func() { near.Close() })
@@ -191,26 +198,107 @@ func TestOnlyTheOpeningsAccountAndRootMayCall(t *testing.T) {
 	f.ok(status, err)
 }
 
+// The second computer still thinks there is no file and creates it: it names no size. It is told once to look again,
+// in the way its system understands, so that a save empties what is there; the content stays in any case.
 func TestACreateWithoutASizeKeepsWhatIsInTheFile(t *testing.T) {
+	for system, lookAgain := range map[string]uint32{"linux": 70, "darwin": 17} {
+		t.Run(system, func(t *testing.T) {
+			f := newFixture(t, "apfs")
+			f.write("log", "first computer\n")
+			c := f.open(system, token, account)
+			status, root, err := c.Mount("/" + token)
+			f.ok(status, err)
+
+			status, _, err = c.CreateAsking(root, "log", 0o644, nil)
+			f.want(lookAgain, status, err)
+			status, looked, _, err := c.Lookup(root, "log")
+			f.ok(status, err)
+			// A current Linux client sends the create again without looking: it gets the file.
+			status, file, err := c.CreateAsking(root, "log", 0o644, nil)
+			f.ok(status, err)
+			if string(file) != string(looked) || f.content("log") != "first computer\n" {
+				t.Fatalf("another file, or changed: %q", f.content("log"))
+			}
+			status, attributes, err := c.GetAttributes(file)
+			f.ok(status, err)
+			if attributes.Size != 15 {
+				t.Fatalf("size %d", attributes.Size)
+			}
+			status, _, err = c.Create(root, "log", nfstest.Guarded, 0o644, 0)
+			f.want(17, status, err)
+			status, _, err = c.Create(root, "log", nfstest.Exclusive, 0o644, 7)
+			f.want(17, status, err)
+		})
+	}
+}
+
+// Nothing of another computer's can be left in an empty or a new file.
+func TestACreateWithoutASizeOfANewOrEmptyFileGetsItAtOnce(t *testing.T) {
 	f := newFixture(t, "apfs")
-	f.write("log", "first computer\n")
+	f.write("empty", "")
 	c, root := f.mounted()
 
-	// The second computer still thinks there is no file and creates it to add to it: it names no size.
-	status, file, err := c.CreateAsking(root, "log", 0o644, nil)
-	f.ok(status, err)
-	if f.content("log") != "first computer\n" {
-		t.Fatalf("emptied: %q", f.content("log"))
+	for _, name := range []string{"new", "new", "empty"} {
+		status, _, err := c.CreateAsking(root, name, 0o644, nil)
+		f.ok(status, err)
 	}
-	status, attributes, err := c.GetAttributes(file)
+}
+
+func TestTheMarkToLookAgainIsOfOneMountAndOneFile(t *testing.T) {
+	f := newFixture(t, "apfs")
+	f.write("log", "text")
+	f.write("other", "text")
+	c, root := f.mounted()
+	status, sub, err := c.MakeFolder(root, "sub")
 	f.ok(status, err)
-	if attributes.Size != 15 {
-		t.Fatalf("size %d", attributes.Size)
+	f.write("sub/log", "text")
+
+	told := func(c *nfstest.Client, folder nfstest.Handle, name string) {
+		t.Helper()
+		status, _, err := c.CreateAsking(folder, name, 0o644, nil)
+		f.want(70, status, err)
+		status, _, err = c.CreateAsking(folder, name, 0o644, nil)
+		f.ok(status, err)
 	}
-	status, _, err = c.Create(root, "log", nfstest.Guarded, 0o644, 0)
-	f.want(17, status, err)
-	status, _, err = c.Create(root, "log", nfstest.Exclusive, 0o644, 7)
-	f.want(17, status, err)
+	told(c, root, "log")
+	told(c, root, "other")
+	told(c, sub, "log")
+
+	const second = "fedcba9876543210fedcba9876543210"
+	another := f.open("linux", second, account)
+	status, itsRoot, err := another.Mount("/" + second)
+	f.ok(status, err)
+	told(another, itsRoot, "log")
+
+	// Deleted and made again under its name: a new file, which this computer does not know either.
+	if err := os.Remove(f.path("log")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond) // more than a step of the disk's clock, so that it has another birth time
+	f.write("log", "made again")
+	told(c, root, "log")
+}
+
+func TestTheMarkToLookAgainIsForgotten(t *testing.T) {
+	f := newFixture(t, "apfs")
+	f.server.ForgetMarksAfter(50 * time.Millisecond)
+	f.write("log", "text")
+	c, root := f.mounted()
+
+	for range 2 {
+		status, _, err := c.CreateAsking(root, "log", 0o644, nil)
+		f.want(70, status, err)
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func TestAnOpeningNamesItsSystem(t *testing.T) {
+	f := newFixture(t, "apfs")
+	for _, system := range []string{"", "windows", "Linux"} {
+		if _, _, err := f.open(system, token, account).Mount("/" + token); err == nil {
+			t.Fatalf("served a computer of system %q", system)
+		}
+	}
 }
 
 // A current Linux client saves over a file it has not looked at with one CREATE of size 0 and nothing after it.
@@ -255,7 +343,9 @@ func TestACreateThatNamesASizeIsRefusedForAReadOnlyFile(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o444 || f.content("protected") != "the text its owner protected\n" {
 		t.Fatalf("mode %v content %q %v", info.Mode(), f.content("protected"), err)
 	}
-	// Without a size it may be an opening to read, so the file is answered as it is.
+	// Without a size it may be an opening to read or to add: the client is told to look again, and checks then itself.
+	status, _, err = c.CreateAsking(root, "protected", 0o644, nil)
+	f.want(70, status, err)
 	status, _, err = c.CreateAsking(root, "protected", 0o644, nil)
 	f.ok(status, err)
 }

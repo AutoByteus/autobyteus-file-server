@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -130,7 +131,7 @@ func TestASharedFolderIsUsedThroughTheDoor(t *testing.T) {
 	if info, err := os.Stat(doorSocket); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("socket %v %v", info, err)
 	}
-	opening := `{"uid":` + strconv.Itoa(os.Getuid()) + `,"gid":` + strconv.Itoa(os.Getgid()) + `,"token":"` + token + `"}`
+	opening := `{"uid":` + strconv.Itoa(os.Getuid()) + `,"gid":` + strconv.Itoa(os.Getgid()) + `,"token":"` + token + `","system":"` + runtime.GOOS + `"}`
 	cut := carry(t, doorSocket, shareSocket, opening)
 
 	conn, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(listening.Port)))

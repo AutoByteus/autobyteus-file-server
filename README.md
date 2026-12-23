@@ -29,7 +29,7 @@ input closes.
 | --- | --- |
 | `check <folder>` | whether the folder may be shared, as one JSON object: `{exists, disk, freeBytes, sizeBytes, volume}` or `{refused: {code, path?, example?, mount?, found?}}` |
 | `disks` | external disks as JSON: `[{name, path, freeBytes, sizeBytes}]` |
-| `share --socket <s> [--make]` | input `{name, folder, volume, secret}`; a JSON line `{state, disk, mount, freeBytes, sizeBytes, volume}` at every change, `state` `ok`, `diskAway`, `notAllowed` or `folderGone`. A connection on `<s>` starts with `{uid, gid, token}` and a line end, then NFS records |
+| `share --socket <s> [--make]` | input `{name, folder, volume, secret}`; a JSON line `{state, disk, mount, freeBytes, sizeBytes, volume}` at every change, `state` `ok`, `diskAway`, `notAllowed` or `folderGone`. A connection on `<s>` starts with `{uid, gid, token, system}` and a line end, then NFS records; `system` is the connected computer's, `darwin` or `linux` |
 | `door --socket <s>` | input `{token}`; prints `{port}` once. A connection on `<s>` is a new stream and replaces the one before |
 | `look <path>` | `{allowed}`: whether macOS lets this program open the folder |
 | `version` | the version |
@@ -48,12 +48,6 @@ on the storage computer. A link is followed by the computer that reads it.
   locks. Creating a file exclusively (as `git` does for its lock files) is
   exclusive for all.
 - A computer may see another's change to a file after up to 3 seconds.
-- Saving over a file with a shorter text can leave the end of the old text when
-  this computer had looked the name up, found nothing, and another computer then
-  made the file: on Linux with an older kernel (seen on 6.8, not on 7.0) until the
-  name is looked up again, on macOS for a few seconds. These clients ask for no
-  truncation then; Linux's own NFS server gives the same result. They check no
-  permission then either, so the start of a file made read-only is written too.
 - A current Linux (seen on 7.0) checks no permission when it appends to a file it
   has not looked at, so an append to a file made read-only goes through. Saving
   over such a file is refused.

@@ -1,6 +1,7 @@
 package nfs
 
 import (
+	"errors"
 	"syscall"
 
 	"github.com/AutoByteus/autobyteus-file-server/internal/share"
@@ -107,6 +108,9 @@ func (r *request) create() {
 	var node share.Node
 	if err == nil {
 		node, err = r.server.share.Create(folder, name, int(how), changes, verifier)
+	}
+	if errors.Is(err, share.ErrHasContent) {
+		err = r.server.marks.lookAgain(r.opening.System, r.opening.Token+" "+node.Key())
 	}
 	r.made(folder, node, err)
 }
