@@ -245,38 +245,43 @@ func TestACreateWithoutASizeOfANewOrEmptyFileGetsItAtOnce(t *testing.T) {
 }
 
 func TestTheMarkToLookAgainIsOfOneMountAndOneFile(t *testing.T) {
-	f := newFixture(t, "apfs")
-	f.write("log", "text")
-	f.write("other", "text")
-	c, root := f.mounted()
-	status, sub, err := c.MakeFolder(root, "sub")
-	f.ok(status, err)
-	f.write("sub/log", "text")
+	// A disk with lasting file numbers, and one without, where the program gives its own.
+	for _, kind := range []string{"apfs", "exfat"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newFixture(t, kind)
+			f.write("log", "text")
+			f.write("other", "text")
+			c, root := f.mounted()
+			status, sub, err := c.MakeFolder(root, "sub")
+			f.ok(status, err)
+			f.write("sub/log", "text")
 
-	told := func(c *nfstest.Client, folder nfstest.Handle, name string) {
-		t.Helper()
-		status, _, err := c.CreateAsking(folder, name, 0o644, nil)
-		f.want(70, status, err)
-		status, _, err = c.CreateAsking(folder, name, 0o644, nil)
-		f.ok(status, err)
+			told := func(c *nfstest.Client, folder nfstest.Handle, name string) {
+				t.Helper()
+				status, _, err := c.CreateAsking(folder, name, 0o644, nil)
+				f.want(70, status, err)
+				status, _, err = c.CreateAsking(folder, name, 0o644, nil)
+				f.ok(status, err)
+			}
+			told(c, root, "log")
+			told(c, root, "other")
+			told(c, sub, "log")
+
+			const second = "fedcba9876543210fedcba9876543210"
+			another := f.open("linux", second, account)
+			status, itsRoot, err := another.Mount("/" + second)
+			f.ok(status, err)
+			told(another, itsRoot, "log")
+
+			// Deleted and made again under its name: a new file, which this computer does not know either.
+			if err := os.Remove(f.path("log")); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(20 * time.Millisecond) // more than a step of the disk's clock, so that it has another birth time
+			f.write("log", "made again")
+			told(c, root, "log")
+		})
 	}
-	told(c, root, "log")
-	told(c, root, "other")
-	told(c, sub, "log")
-
-	const second = "fedcba9876543210fedcba9876543210"
-	another := f.open("linux", second, account)
-	status, itsRoot, err := another.Mount("/" + second)
-	f.ok(status, err)
-	told(another, itsRoot, "log")
-
-	// Deleted and made again under its name: a new file, which this computer does not know either.
-	if err := os.Remove(f.path("log")); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(20 * time.Millisecond) // more than a step of the disk's clock, so that it has another birth time
-	f.write("log", "made again")
-	told(c, root, "log")
 }
 
 func TestTheMarkToLookAgainIsForgotten(t *testing.T) {
