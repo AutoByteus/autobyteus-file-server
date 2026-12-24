@@ -39,9 +39,10 @@ input closes.
 
 One folder that the user chose. Refused: a whole disk, the system's folders,
 folders with keys or credentials or that contain them (such as `~/.ssh`,
-`~/.aws`, a home folder), and the shared location itself. Only the account that
-opened a connection, and root, may call; no path or link leads out of the folder
-on the storage computer. A link is followed by the computer that reads it.
+`~/.aws`, a home folder), a folder on a network drive, and the shared location
+itself. Only the account that opened a connection, and root, may call; no path
+or link leads out of the folder on the storage computer. A link is followed by
+the computer that reads it.
 
 ## Limits
 

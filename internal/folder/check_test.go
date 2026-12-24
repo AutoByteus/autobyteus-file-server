@@ -174,6 +174,42 @@ func TestAWholeDiskAndAMissingDisk(t *testing.T) {
 	mac.refused(t, "/Volumes/NotThere/shared", Refusal{Code: "noDisk", Mount: "/Volumes/NotThere"})
 }
 
+func TestAFolderOnANetworkDriveIsNotShared(t *testing.T) {
+	linux := newComputer(t, "linux")
+	drive := filepath.Join(linux.work, "disk")
+	mountedAs := func(kind, source string) {
+		linux.mounts = []Mount{{Point: "/", Type: "ext4", Local: true}, {Point: drive, Source: source, Type: kind}}
+	}
+	for _, kind := range []string{"nfs", "nfs4", "cifs", "smb3", "ceph", "davfs", "9p", "fuse.sshfs", "fuse.davfs",
+		"fuse.rclone", "fuse.glusterfs"} {
+		mountedAs(kind, "nas:/export")
+		// Also the drive itself: it is not called a whole disk, which would ask for a folder on it.
+		for _, path := range []string{drive, drive + "/data", drive + "/new/shared"} {
+			linux.refused(t, path, Refusal{Code: "networkDrive", Path: path})
+		}
+	}
+	// A link that leads there is judged by where it leads.
+	mountedAs("nfs4", "nas:/export")
+	link := filepath.Join(linux.home, "nas")
+	if err := os.Symlink(drive+"/data", link); err != nil {
+		t.Fatal(err)
+	}
+	linux.refused(t, link, Refusal{Code: "networkDrive", Path: link})
+	// ZFS has no device under /dev and is a disk of this computer.
+	mountedAs("zfs", "tank/data")
+	if _, refusal, err := linux.system.Check(drive + "/data"); refusal != nil || err != nil {
+		t.Fatalf("a folder on ZFS: %+v %v", refusal, err)
+	}
+
+	// A Mac says which mounts are its own disks. Its usual file system takes a path typed in another case.
+	mac := newComputer(t, "darwin")
+	shared := filepath.Join(mac.work, "disk")
+	mac.mounts = append(mac.mounts, Mount{Point: shared, Source: "nas:/export", Type: "smbfs"})
+	for _, path := range []string{shared, shared + "/data", filepath.Join(mac.work, "DISK", "data")} {
+		mac.refused(t, path, Refusal{Code: "networkDrive", Path: path})
+	}
+}
+
 func TestAFolderThatCannotBeWritten(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root may write everywhere")

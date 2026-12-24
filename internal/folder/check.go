@@ -74,6 +74,11 @@ func (s *System) Check(input string) (Result, *Refusal, error) {
 	if err != nil {
 		return Result{}, nil, err
 	}
+	// Before anything else is said about the disk: nobody is told to choose a folder on a network drive and is then
+	// refused again, and nothing below waits for a drive that does not answer.
+	if s.onNetworkDrive(mounts, resolved) {
+		return Result{}, &Refusal{Code: "networkDrive", Path: given}, nil
+	}
 	if expected := s.belongs(resolved); expected != "" && !mountedAt(mounts, expected) {
 		return Result{}, &Refusal{Code: "noDisk", Mount: expected}, nil
 	}
@@ -183,6 +188,29 @@ func (s *System) fold(path string) string {
 		return strings.ToLower(path)
 	}
 	return path
+}
+
+// The file systems of Linux whose files are on another computer. Having no source under /dev does not say it: ZFS has
+// none and is a disk of this computer.
+var networkTypes = map[string]bool{
+	"nfs": true, "nfs4": true, "cifs": true, "smb3": true, "ceph": true, "davfs": true, "9p": true,
+	"fuse.sshfs": true, "fuse.davfs": true, "fuse.rclone": true, "fuse.glusterfs": true,
+}
+
+// onNetworkDrive says whether the path, its links followed, is on a drive of another computer. The mount list alone says
+// it, so the drive is not asked. Such a folder is not shared: its files would travel twice, the drive has nothing lasting
+// to be known by, and each computer can use it directly.
+func (s *System) onNetworkDrive(mounts []Mount, path string) bool {
+	folded := make([]Mount, len(mounts))
+	for i, mount := range mounts {
+		mount.Point = s.fold(mount.Point)
+		folded[i] = mount
+	}
+	mount := holding(folded, s.fold(path))
+	if s.OS == "darwin" {
+		return !mount.Local
+	}
+	return networkTypes[mount.Type]
 }
 
 func (s *System) systemFolder(given, resolved string) bool {
