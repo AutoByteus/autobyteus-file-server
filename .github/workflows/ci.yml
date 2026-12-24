@@ -1,26 +1,50 @@
-name: NFS Developer Checks
+name: CI
+
+# Every change: vet, format and the tests on macOS and Linux, and a build for every released platform. No test mounts
+# anything; see TESTING.md for the checks with real file clients.
+
 on:
   push:
   pull_request:
+
 permissions:
   contents: read
+
 jobs:
-  checks:
+  test:
+    name: Test (${{ matrix.runner }})
     strategy:
+      fail-fast: false
       matrix:
         runner: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
-          go-version: '1.27.2'
+          go-version: '1.27.4'
           cache: false
-      - name: Native checks (no live mounts or nodes)
+      - name: Vet
+        run: go vet ./...
+      - name: Format
+        run: test -z "$(gofmt -l cmd internal)"
+      - name: Test
+        run: go test -race -count=1 ./...
+
+  build:
+    name: Build every platform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Build
         run: |
-          go test -race ./...
-          go vet ./...
-          go build -o out/autobyteus-nfs ./cmd/autobyteus-nfs
-          out/autobyteus-nfs version
-          python3 -m unittest discover -s scripts/tests -p 'test_nfs_*.py' -v
-          bash -n scripts/public/nfs/install.sh
+          set -eu
+          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/autobyteus-file-server
+          done
