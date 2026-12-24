@@ -121,6 +121,19 @@ func TestAnAnswerOvertakenByAChangeIsNotRepeated(t *testing.T) {
 	asks(t, stream, c, 3)
 }
 
+// The other order: the question was on its way before the save was sent, so nothing told it to wait for one.
+func TestAnAnswerAskedBeforeAChangeIsNotRepeated(t *testing.T) {
+	_, stream, c := keeping(t, time.Minute)
+	question := asks(t, stream, c, 1)
+	c.Send(writeTo(2, c))
+	save := stream.call(t)
+	stream.answer(t, save.XID, 0)
+	result(t, c, 2, 0)
+	stream.answer(t, question, 1) // what the file was like before the save
+	result(t, c, 1, 1)
+	asks(t, stream, c, 3)
+}
+
 func TestAChangeThatFailsIsNoLongerWaitedFor(t *testing.T) {
 	d, stream, c := keeping(t, time.Minute)
 	c.Send(writeTo(1, c))
