@@ -78,6 +78,14 @@ func reply(xid, accept uint32) *Writer {
 // Reply starts a successful reply; the results follow.
 func Reply(xid uint32) *Writer { return reply(xid, 0) }
 
+// Succeeded says whether a reply, as Reply starts it, answers an NFS call with success.
+func Succeeded(reply []byte) bool {
+	r := NewReader(reply)
+	r.Fixed(20) // the number, REPLY, MSG_ACCEPTED, the empty verifier
+	accept, status := r.Uint32(), r.Uint32()
+	return r.OK() && accept == 0 && status == 0
+}
+
 // Refuse is the reply for a call that no program here takes.
 func Refuse(xid, accept uint32) []byte {
 	w := reply(xid, accept)

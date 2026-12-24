@@ -18,6 +18,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -209,7 +210,11 @@ func serveDoor(socket string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	defer cancel()
-	local, err := door.New(settings.Token)
+	var keep time.Duration // only macOS, told to remember no files, asks what a file is like at every read
+	if runtime.GOOS == "darwin" {
+		keep = 50 * time.Millisecond
+	}
+	local, err := door.New(settings.Token, keep)
 	if err != nil {
 		return err
 	}

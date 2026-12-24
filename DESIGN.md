@@ -13,7 +13,7 @@
   | `internal/folder` | which folders may be shared, disks and their identity |
   | `internal/share` | the files of one shared folder: handles, numbers, open files, flushing, its state |
   | `internal/nfs` | the NFS and MOUNT protocol on the storage side |
-  | `internal/door` | the connected side: the local port, held and resent calls |
+  | `internal/door` | the connected side: the local port, held and resent calls, answers given again |
   | `internal/xdr` | the wire format |
 
   `nfs` uses `share`; `share` uses `folder`; neither `share` nor `door` knows
@@ -35,6 +35,13 @@
   - A call is answered when the system has the data; it is flushed to the disk
     within a second.
   - No lock is held during a disk operation of another file.
+  - A computer never gets an answer from before its own change. The door may
+    give the storage computer's answer to what a file is like (GETATTR) again,
+    for a moment and to the same account only. Every call that may change
+    something empties what is kept, and an answer is kept only if no such call
+    was without an answer when its question was sent, and none was sent since:
+    the storage computer works on several calls at once, so an old answer can
+    arrive after a save's.
 - **Fail, never hang.** A call that cannot be answered gets an I/O error after a
   bounded wait; the computer's other work goes on.
 - **Say nothing private.** No file names, paths of the user's files, tokens or

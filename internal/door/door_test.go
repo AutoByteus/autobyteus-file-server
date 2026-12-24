@@ -15,7 +15,7 @@ const token = "0123456789abcdef0123456789abcdef"
 
 func open(t *testing.T, hold time.Duration) *Door {
 	t.Helper()
-	d, err := New(token)
+	d, err := New(token, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

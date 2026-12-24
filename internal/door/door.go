@@ -1,6 +1,7 @@
 // Package door is the private local port through which this computer's operating system reaches a connected share. It
 // carries each call over one stream to the storage computer. While the stream is gone it holds calls for a short time,
-// then answers each with an input/output error at once, so that nothing hangs and the mount itself never breaks.
+// then answers each with an input/output error at once, so that nothing hangs and the mount itself never breaks. It may
+// answer a question about a file again for a moment (repeated.go).
 package door
 
 import (
@@ -34,16 +35,17 @@ type Door struct {
 	listener net.Listener
 	stop     chan struct{}
 
-	mu      sync.Mutex
-	room    *sync.Cond // signalled when less is on its way
-	stream  *link      // nil while there is none
-	lostAt  time.Time  // since when calls have had no answer; zero while they have
-	pending map[uint32]*call
-	numbers map[clientCall]uint32
-	next    uint32
-	waiting int // bytes on their way
-	mounted bool
-	closed  bool
+	mu       sync.Mutex
+	room     *sync.Cond // signalled when less is on its way
+	stream   *link      // nil while there is none
+	lostAt   time.Time  // since when calls have had no answer; zero while they have
+	pending  map[uint32]*call
+	numbers  map[clientCall]uint32
+	next     uint32
+	waiting  int // bytes on their way
+	repeated repeated
+	mounted  bool
+	closed   bool
 }
 
 // client is one connection of the operating system.
@@ -67,10 +69,12 @@ type call struct {
 	header xdr.Call // for the answer of a failure
 	record []byte   // with the door's number, to be sent again
 	weight int
+	asked  asked
 }
 
-// New opens a door on the loopback address. The operating system mounts it with the token, once.
-func New(token string) (*Door, error) {
+// New opens a door on the loopback address. The operating system mounts it with the token, once. For keep, the door
+// itself answers a question about a file that was answered just now; 0 asks the storage computer every time.
+func New(token string, keep time.Duration) (*Door, error) {
 	if len(token) < 16 {
 		return nil, errors.New("the token is too short")
 	}
@@ -81,6 +85,7 @@ func New(token string) (*Door, error) {
 	d := &Door{
 		token: token, hold: holdFor, listener: listener, stop: make(chan struct{}),
 		lostAt: time.Now(), pending: map[uint32]*call{}, numbers: map[clientCall]uint32{},
+		repeated: repeated{keep: keep, answers: map[string]answer{}},
 	}
 	d.room = sync.NewCond(&d.mu)
 	return d, nil
@@ -164,7 +169,7 @@ func (d *Door) answers(stream *link) {
 			break
 		}
 		d.mu.Lock()
-		c := d.take(number)
+		c := d.take(number, record)
 		d.lostAt = time.Time{}
 		d.mu.Unlock()
 		if c != nil {
@@ -183,12 +188,13 @@ func (d *Door) answers(stream *link) {
 	}
 }
 
-// take removes a waiting call; the caller holds the lock.
-func (d *Door) take(number uint32) *call {
+// take removes a waiting call, with its reply or with nil for one that failed; the caller holds the lock.
+func (d *Door) take(number uint32, reply []byte) *call {
 	c, ok := d.pending[number]
 	if !ok {
 		return nil
 	}
+	d.repeated.answered(c.asked, reply)
 	delete(d.pending, number)
 	delete(d.numbers, clientCall{c.header.Program, c.header.XID})
 	d.waiting -= c.weight
@@ -215,8 +221,8 @@ func (d *Door) read(from *client) {
 			from.send(xdr.Failure(header, statusAccess))
 			continue
 		}
-		if failure := d.forward(from, header, record); failure != nil {
-			from.send(failure)
+		if reply := d.forward(from, header, record); reply != nil {
+			from.send(reply)
 		}
 	}
 }
@@ -237,7 +243,7 @@ func (d *Door) admit(header xdr.Call) bool {
 }
 
 // forward sends a call on its way under the door's own number, and waits while too much is on its way. It gives the
-// answer to send when the call cannot go.
+// answer to send when the call does not go: the one just given to the same question, or a failure.
 func (d *Door) forward(from *client, header xdr.Call, record []byte) []byte {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -246,15 +252,19 @@ func (d *Door) forward(from *client, header xdr.Call, record []byte) []byte {
 		d.pending[number].from = from // sent again by the operating system: the first one is on its way
 		return nil
 	}
+	if reply := d.repeated.find(header, record); reply != nil {
+		return reply
+	}
 	if d.stream == nil && time.Since(d.lostAt) > d.hold {
 		return xdr.Failure(header, xdr.StatusIO)
 	}
 	d.next++
 	number := d.next
 	weight := len(record) + answerSize(header)
+	asked := d.repeated.sent(header, record)
 	header.Args, header.Credential = nil, nil
 	xdr.SetXID(record, number)
-	d.pending[number] = &call{from: from, header: header, record: record, weight: weight}
+	d.pending[number] = &call{from: from, header: header, record: record, weight: weight, asked: asked}
 	d.numbers[key] = number
 	d.waiting += weight
 	if d.stream != nil {
@@ -303,7 +313,7 @@ func (d *Door) sweep() {
 			}
 			slices.Sort(numbers)
 			for _, number := range numbers {
-				failed = append(failed, d.take(number))
+				failed = append(failed, d.take(number, nil))
 			}
 		}
 		d.mu.Unlock()
